@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Investigations — PHISHGUARD{% endblock %}
+{% block page_title %}Email Investigations{% endblock %}
+
+{% block content %}
+<div class="card mb-16">
+    <form method="GET" class="flex-row">
+        <input type="text" name="q" value="{{ q }}" placeholder="Search case ID or title..." style="max-width:260px;">
+        <select name="status" style="width:auto;">
+            <option value="All">All Statuses</option>
+            {% for s in valid_statuses %}
+                <option value="{{ s }}" {% if status_filter == s %}selected{% endif %}>{{ s }}</option>
+            {% endfor %}
+        </select>
+        <select name="severity" style="width:auto;">
+            <option value="All">All Severities</option>
+            {% for s in valid_severities %}
+                <option value="{{ s }}" {% if severity_filter == s %}selected{% endif %}>{{ s }}</option>
+            {% endfor %}
+        </select>
+        <select name="verdict" style="width:auto;">
+            <option value="All">All Verdicts</option>
+            <option value="Unassigned" {% if verdict_filter == 'Unassigned' %}selected{% endif %}>Unassigned</option>
+            {% for v in valid_verdicts %}
+                <option value="{{ v }}" {% if verdict_filter == v %}selected{% endif %}>{{ v }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+        <a href="{{ url_for('investigations.list_investigations') }}" class="btn btn-secondary btn-sm">Reset</a>
+    </form>
+</div>
+
+<div class="card">
+    {% if investigations %}
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Case ID</th>
+                    <th>Title</th>
+                    <th>Score</th>
+                    <th>Severity</th>
+                    <th>Status</th>
+                    <th>Analyst Verdict</th>
+                    <th>Assignee</th>
+                    <th>Created</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for inv in investigations %}
+                <tr>
+                    <td><a href="{{ url_for('investigations.detail', case_id=inv.case_id) }}" class="mono">{{ inv.case_id }}</a></td>
+                    <td><a href="{{ url_for('investigations.detail', case_id=inv.case_id) }}">{{ inv.title }}</a></td>
+                    <td><strong>{{ inv.threat_score }}</strong>/100</td>
+                    <td><span class="badge badge-{{ inv.severity|lower }}">{{ inv.severity }}</span></td>
+                    <td>{{ inv.status }}</td>
+                    <td>
+                        {% if inv.verdict %}
+                            <span class="badge badge-{{ inv.verdict|lower }}">{{ inv.verdict }}</span>
+                        {% else %}
+                            <span class="text-muted">Not Set</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ inv.assigned_to.username if inv.assigned_to else "Unassigned" }}</td>
+                    <td class="mono text-sm">{{ inv.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        No investigations match the current filters.
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Threat Intelligence — PHISHGUARD{% endblock %}
+{% block page_title %}External Threat Intelligence Hub{% endblock %}
+
+{% block content %}
+<div class="grid grid-2 mb-16">
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">On-Demand Indicator Lookup</h2></div>
+        <form method="POST" data-loading="true">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="form-group">
+                <label>Provider</label>
+                <select name="provider">
+                    {% for c in configs %}
+                        <option value="{{ c.provider }}">{{ c.display_name }} ({{ 'Enabled' if c.is_enabled else 'Disabled' }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Indicator Type</label>
+                <select name="indicator_type">
+                    <option value="domain">Domain</option>
+                    <option value="url">URL</option>
+                    <option value="ipv4">IPv4</option>
+                    <option value="ipv6">IPv6</option>
+                    <option value="sha256">SHA-256</option>
+                    <option value="md5">MD5</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Indicator Value</label>
+                <input type="text" name="indicator_value" required placeholder="e.g. suspicious-domain.com or 198.51.100.4">
+            </div>
+            <button type="submit" class="btn btn-primary">Query Threat Intelligence</button>
+        </form>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Provider Status &amp; Usage</h2>
+            {% if current_user.is_admin %}<a href="{{ url_for('threat_intel.api_config') }}" class="btn btn-secondary btn-sm">Configure APIs</a>{% endif %}
+        </div>
+        <table>
+            <thead><tr><th>Provider</th><th>State</th><th>Requests</th><th>Last Test</th></tr></thead>
+            <tbody>
+            {% for c in configs %}
+                <tr>
+                    <td><strong>{{ c.display_name }}</strong></td>
+                    <td><span class="badge {% if c.is_enabled %}badge-connected{% else %}badge-unconfigured{% endif %}">{{ 'Enabled' if c.is_enabled else 'Disabled' }}</span></td>
+                    <td>{{ c.requests_total }}</td>
+                    <td class="text-sm">{{ c.last_test_status or 'Not tested' }}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Threat Intelligence Lookup History</h2></div>
+    {% if history %}
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Time</th><th>Provider</th><th>Type</th><th>Indicator</th><th>Verdict</th><th>Detections</th><th>Status</th></tr></thead>
+            <tbody>
+            {% for h in history %}
+                <tr>
+                    <td class="mono text-sm">{{ h.queried_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td>{{ h.provider }}</td>
+                    <td>{{ h.indicator_type }}</td>
+                    <td class="mono">{{ h.indicator_value }}</td>
+                    <td><span class="badge badge-{{ h.verdict }}">{{ h.verdict }}</span></td>
+                    <td>{{ h.malicious_count }} / {{ h.total_engines }}</td>
+                    <td class="text-sm">{{ h.status }}{% if h.is_cached %} (cached){% endif %}{% if h.error_message %} — {{ h.error_message }}{% endif %}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">No threat intelligence lookups recorded yet.</div>
+    {% endif %}
+</div>
+{% endblock %}

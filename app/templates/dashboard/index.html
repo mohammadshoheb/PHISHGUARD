@@ -1,0 +1,287 @@
+{% extends "base.html" %}
+{% block title %}SOC Dashboard — PHISHGUARD{% endblock %}
+{% block page_title %}SOC Threat Intelligence Dashboard{% endblock %}
+
+{% block topbar_actions %}
+<form method="GET" action="{{ url_for('dashboard.index') }}" class="flex-row" id="dashboard-filter-form">
+    <select name="range" id="range-select" style="width:auto;">
+        <option value="7d" {% if date_range == '7d' %}selected{% endif %}>Last 7 Days</option>
+        <option value="30d" {% if date_range == '30d' %}selected{% endif %}>Last 30 Days</option>
+        <option value="90d" {% if date_range == '90d' %}selected{% endif %}>Last 90 Days</option>
+        <option value="all" {% if date_range == 'all' %}selected{% endif %}>All Time</option>
+    </select>
+    <select name="severity" id="severity-select" style="width:auto;">
+        <option value="All" {% if severity_filter == 'All' %}selected{% endif %}>All Severities</option>
+        {% for s in ['Critical', 'High', 'Medium', 'Low', 'Informational'] %}
+            <option value="{{ s }}" {% if severity_filter == s %}selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-secondary btn-sm">Apply</button>
+    <button type="button" id="refresh-metrics-btn" class="btn btn-secondary btn-sm">Refresh</button>
+</form>
+{% endblock %}
+
+{% block content %}
+<div id="dashboard-error" class="alert alert-danger" style="display:none;"></div>
+<div id="dashboard-loading" class="alert alert-info" style="display:none;"><span class="loading-spinner"></span> Updating live SOC metrics...</div>
+
+<!-- 7 KPI Cards -->
+<div class="grid grid-kpi mb-16">
+    <div class="kpi-card">
+        <div class="kpi-label">Total Investigations</div>
+        <div class="kpi-value" id="kpi-total-inv">{{ metrics.cards.total_investigations }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label">Total Emails Analyzed</div>
+        <div class="kpi-value" id="kpi-total-emails">{{ metrics.cards.total_emails_analyzed }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label">Malicious Emails</div>
+        <div class="kpi-value" style="color:var(--critical);" id="kpi-malicious">{{ metrics.cards.malicious_emails }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label">Suspicious Emails</div>
+        <div class="kpi-value" style="color:var(--medium);" id="kpi-suspicious">{{ metrics.cards.suspicious_emails }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label">Benign Emails</div>
+        <div class="kpi-value" style="color:var(--low);" id="kpi-benign">{{ metrics.cards.benign_emails }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label">Pending Investigations</div>
+        <div class="kpi-value" style="color:var(--accent);" id="kpi-pending">{{ metrics.cards.pending_investigations }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label">Critical Threats</div>
+        <div class="kpi-value" style="color:var(--critical);" id="kpi-critical">{{ metrics.cards.critical_threats }}</div>
+    </div>
+</div>
+
+<!-- Charts Row 1 -->
+<div class="grid grid-2 mb-16">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Threat Severity Distribution</h2>
+        </div>
+        <div class="chart-box"><canvas id="severityChart"></canvas></div>
+    </div>
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Investigation Trends</h2>
+        </div>
+        <div class="chart-box"><canvas id="trendsChart"></canvas></div>
+    </div>
+</div>
+
+<!-- Charts & Top Indicators Row 2 -->
+<div class="grid grid-3 mb-16">
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">Most Common IOC Types</h2></div>
+        <div class="chart-box"><canvas id="iocTypeChart"></canvas></div>
+    </div>
+
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">Top Detected Domains</h2></div>
+        {% if metrics.top_domains %}
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Domain</th><th>Cases</th></tr></thead>
+                <tbody>
+                {% for d in metrics.top_domains %}
+                    <tr><td class="mono">{{ d.domain }}</td><td><span class="badge badge-accent">{{ d.count }}</span></td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state">No domain IOCs extracted yet.</div>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">Top Detected IP Addresses</h2></div>
+        {% if metrics.top_ips %}
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>IP Address</th><th>Cases</th></tr></thead>
+                <tbody>
+                {% for ip in metrics.top_ips %}
+                    <tr><td class="mono">{{ ip.ip }}</td><td><span class="badge badge-accent">{{ ip.count }}</span></td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state">No IP IOCs extracted yet.</div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Recent Investigations & Security Events -->
+<div class="grid grid-2">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Recent Investigations</h2>
+            <a href="{{ url_for('investigations.list_investigations') }}" class="btn btn-secondary btn-sm">View All</a>
+        </div>
+        {% if metrics.recent_investigations %}
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Case ID</th><th>Title</th><th>Score</th><th>Severity</th><th>Status</th></tr></thead>
+                <tbody>
+                {% for inv in metrics.recent_investigations %}
+                    <tr>
+                        <td><a href="{{ url_for('investigations.detail', case_id=inv.case_id) }}" class="mono">{{ inv.case_id }}</a></td>
+                        <td>{{ inv.title[:42] }}</td>
+                        <td><strong>{{ inv.threat_score }}</strong>/100</td>
+                        <td><span class="badge badge-{{ inv.severity|lower }}">{{ inv.severity }}</span></td>
+                        <td>{{ inv.status }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state">
+            No investigations recorded yet. <a href="{{ url_for('investigations.new_investigation') }}">Ingest your first email</a>.
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Recent Security Events</h2>
+            <a href="{{ url_for('admin.audit_logs') }}" class="btn btn-secondary btn-sm">Audit Logs</a>
+        </div>
+        {% if metrics.recent_events %}
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Timestamp</th><th>User</th><th>Action</th><th>Status</th></tr></thead>
+                <tbody>
+                {% for ev in metrics.recent_events %}
+                    <tr>
+                        <td class="mono text-sm">{{ ev.created_at }}</td>
+                        <td>{{ ev.username }}</td>
+                        <td class="mono">{{ ev.action }}</td>
+                        <td><span class="badge badge-{{ ev.status|lower }}">{{ ev.status }}</span></td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state">No security events logged yet.</div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const initialMetrics = {{ metrics|tojson }};
+let sevChart, trendChart, iocChart;
+
+function renderCharts(data) {
+    if (typeof Chart === "undefined") return;
+    const sevCtx = document.getElementById("severityChart");
+    const trendCtx = document.getElementById("trendsChart");
+    const iocCtx = document.getElementById("iocTypeChart");
+
+    const sevLabels = Object.keys(data.severity_distribution);
+    const sevVals = Object.values(data.severity_distribution);
+    if (sevChart) sevChart.destroy();
+    sevChart = new Chart(sevCtx, {
+        type: "doughnut",
+        data: {
+            labels: sevLabels,
+            datasets: [{
+                data: sevVals,
+                backgroundColor: ["#64748b", "#22c55e", "#eab308", "#f97316", "#ef4444"],
+                borderWidth: 0
+            }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: "#cbd5e1" } } } }
+    });
+
+    const tLabels = data.investigation_trends.map(x => x.date);
+    const tVals = data.investigation_trends.map(x => x.count);
+    if (trendChart) trendChart.destroy();
+    trendChart = new Chart(trendCtx, {
+        type: "line",
+        data: {
+            labels: tLabels.length ? tLabels : ["No Data"],
+            datasets: [{
+                label: "Investigations",
+                data: tVals.length ? tVals : [0],
+                borderColor: "#38bdf8",
+                backgroundColor: "rgba(56, 189, 248, 0.15)",
+                fill: true,
+                tension: 0.3
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                x: { ticks: { color: "#94a3b8" }, grid: { color: "#1e293b" } },
+                y: { beginAtZero: true, ticks: { color: "#94a3b8", precision: 0 }, grid: { color: "#1e293b" } }
+            },
+            plugins: { legend: { labels: { color: "#cbd5e1" } } }
+        }
+    });
+
+    const iLabels = data.common_ioc_types.map(x => x.type.toUpperCase());
+    const iVals = data.common_ioc_types.map(x => x.count);
+    if (iocChart) iocChart.destroy();
+    iocChart = new Chart(iocCtx, {
+        type: "bar",
+        data: {
+            labels: iLabels.length ? iLabels : ["NONE"],
+            datasets: [{
+                label: "IOCs",
+                data: iVals.length ? iVals : [0],
+                backgroundColor: "#0284c7"
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                x: { ticks: { color: "#94a3b8" }, grid: { display: false } },
+                y: { beginAtZero: true, ticks: { color: "#94a3b8", precision: 0 }, grid: { color: "#1e293b" } }
+            },
+            plugins: { legend: { display: false } }
+        }
+    });
+}
+
+renderCharts(initialMetrics);
+
+document.getElementById("refresh-metrics-btn")?.addEventListener("click", async () => {
+    const loading = document.getElementById("dashboard-loading");
+    const errBox = document.getElementById("dashboard-error");
+    loading.style.display = "block";
+    errBox.style.display = "none";
+    try {
+        const range = document.getElementById("range-select").value;
+        const severity = document.getElementById("severity-select").value;
+        const resp = await fetch(`/api/dashboard/metrics?range=${encodeURIComponent(range)}&severity=${encodeURIComponent(severity)}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        document.getElementById("kpi-total-inv").textContent = data.cards.total_investigations;
+        document.getElementById("kpi-total-emails").textContent = data.cards.total_emails_analyzed;
+        document.getElementById("kpi-malicious").textContent = data.cards.malicious_emails;
+        document.getElementById("kpi-suspicious").textContent = data.cards.suspicious_emails;
+        document.getElementById("kpi-benign").textContent = data.cards.benign_emails;
+        document.getElementById("kpi-pending").textContent = data.cards.pending_investigations;
+        document.getElementById("kpi-critical").textContent = data.cards.critical_threats;
+        renderCharts(data);
+    } catch (e) {
+        errBox.textContent = "Failed to refresh metrics: " + e.message;
+        errBox.style.display = "block";
+    } finally {
+        loading.style.display = "none";
+    }
+});
+</script>
+{% endblock %}

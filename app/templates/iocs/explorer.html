@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}IOC Explorer — PHISHGUARD{% endblock %}
+{% block page_title %}IOC Explorer{% endblock %}
+
+{% block content %}
+<div class="card mb-16">
+    <form method="GET" class="flex-row">
+        <input type="text" name="q" value="{{ q }}" placeholder="Search IP, domain, URL, email, or hash..." style="max-width:340px;">
+        <select name="type" style="width:auto;">
+            <option value="All">All IOC Types</option>
+            {% for t in valid_types %}
+                <option value="{{ t }}" {% if ioc_type == t %}selected{% endif %}>{{ t|upper }}</option>
+            {% endfor %}
+        </select>
+        <select name="reputation" style="width:auto;">
+            <option value="All">All Reputations</option>
+            {% for r in valid_reputations %}
+                <option value="{{ r }}" {% if reputation == r %}selected{% endif %}>{{ r|title }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-primary btn-sm">Search IOCs</button>
+        <a href="{{ url_for('iocs.explorer') }}" class="btn btn-secondary btn-sm">Reset</a>
+    </form>
+</div>
+
+<div class="card">
+    {% if iocs %}
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr><th>Type</th><th>Indicator Value</th><th>Reputation</th><th>Cases</th><th>Last Seen</th></tr>
+            </thead>
+            <tbody>
+            {% for ioc in iocs %}
+                <tr>
+                    <td><span class="badge badge-accent">{{ ioc.ioc_type }}</span></td>
+                    <td><a href="{{ url_for('iocs.detail', ioc_id=ioc.id) }}" class="mono" style="word-break:break-all;">{{ ioc.normalized_value }}</a></td>
+                    <td><span class="badge badge-{{ ioc.reputation }}">{{ ioc.reputation }}</span></td>
+                    <td>{{ ioc.investigation_links.count() }}</td>
+                    <td class="mono text-sm">{{ ioc.last_seen_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">No IOCs match your search criteria.</div>
+    {% endif %}
+</div>
+{% endblock %}

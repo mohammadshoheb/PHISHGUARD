@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}Settings — PHISHGUARD{% endblock %}
+{% block page_title %}Platform Settings, Users &amp; Scoring Rules{% endblock %}
+
+{% block content %}
+<div class="grid grid-2 mb-16">
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">Account Password Change ({{ current_user.username }})</h2></div>
+        <form method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="form_type" value="change_password">
+            <div class="form-group">
+                <label>Current Password</label>
+                <input type="password" name="current_password" required>
+            </div>
+            <div class="form-group">
+                <label>New Password (min 10 chars)</label>
+                <input type="password" name="new_password" minlength="10" required>
+            </div>
+            <div class="form-group">
+                <label>Confirm New Password</label>
+                <input type="password" name="confirm_password" minlength="10" required>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">Update Password</button>
+        </form>
+    </div>
+
+    {% if current_user.is_admin %}
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">Create SOC User Account</h2></div>
+        <form method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="form_type" value="create_user">
+            <div class="grid grid-2">
+                <div class="form-group"><label>Username</label><input type="text" name="username" required></div>
+                <div class="form-group"><label>Full Name</label><input type="text" name="full_name" required></div>
+            </div>
+            <div class="grid grid-2">
+                <div class="form-group"><label>Email</label><input type="email" name="email" required></div>
+                <div class="form-group">
+                    <label>Role</label>
+                    <select name="role">
+                        {% for r in valid_roles %}<option value="{{ r }}">{{ r }}</option>{% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="form-group"><label>Initial Password (min 10 chars)</label><input type="password" name="password" minlength="10" required></div>
+            <button type="submit" class="btn btn-primary btn-sm">Create User</button>
+        </form>
+    </div>
+    {% endif %}
+</div>
+
+{% if current_user.is_admin %}
+<div class="card mb-16">
+    <div class="card-header"><h2 class="card-title">User Access Management (RBAC)</h2></div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Username</th><th>Full Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>
+            {% for u in users %}
+                <tr>
+                    <td class="mono"><strong>{{ u.username }}</strong></td>
+                    <td>{{ u.full_name }}</td>
+                    <td>{{ u.email }}</td>
+                    <td>
+                        {% if u.id != current_user.id %}
+                        <form method="POST" class="flex-row">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="form_type" value="update_role">
+                            <input type="hidden" name="user_id" value="{{ u.id }}">
+                            <select name="role" style="width:auto;">
+                                {% for r in valid_roles %}<option value="{{ r }}" {% if u.role == r %}selected{% endif %}>{{ r }}</option>{% endfor %}
+                            </select>
+                            <button type="submit" class="btn btn-secondary btn-sm">Set</button>
+                        </form>
+                        {% else %}
+                            {{ u.role }}
+                        {% endif %}
+                    </td>
+                    <td><span class="badge {% if u.is_active %}badge-success{% else %}badge-fail{% endif %}">{{ 'Active' if u.is_active else 'Inactive' }}</span></td>
+                    <td>
+                        {% if u.id != current_user.id %}
+                        <form method="POST">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="form_type" value="toggle_user">
+                            <input type="hidden" name="user_id" value="{{ u.id }}">
+                            <button type="submit" class="btn btn-secondary btn-sm">{{ 'Deactivate' if u.is_active else 'Activate' }}</button>
+                        </form>
+                        {% else %}
+                            <span class="text-muted text-sm">Current Session</span>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Configurable Threat Scoring Rules &amp; Weights</h2></div>
+    <form method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="form_type" value="update_scoring_rules">
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Enabled</th><th>Rule</th><th>Category</th><th>Description</th><th>Weight</th></tr></thead>
+                <tbody>
+                {% for r in rules %}
+                    <tr>
+                        <td><input type="checkbox" name="enabled_{{ r.id }}" {% if r.is_enabled %}checked{% endif %} style="width:auto;"></td>
+                        <td><strong>{{ r.name }}</strong><br><span class="mono text-sm text-muted">{{ r.rule_key }}</span></td>
+                        <td>{{ r.category }}</td>
+                        <td class="text-sm text-muted">{{ r.description }}</td>
+                        <td><input type="number" name="weight_{{ r.id }}" value="{{ r.weight }}" min="0" max="100" style="width:80px;"></td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="mt-16">
+            <button type="submit" class="btn btn-primary btn-sm">Save Scoring Rules</button>
+        </div>
+    </form>
+</div>
+{% endif %}
+{% endblock %}

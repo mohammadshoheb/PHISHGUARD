@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}New Investigation — PHISHGUARD{% endblock %}
+{% block page_title %}Ingest Suspicious Email{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:860px;">
+    <div class="card-header">
+        <h2 class="card-title">Email Ingestion Engine (RFC 5322 / MIME — Untrusted Input Sandbox)</h2>
+    </div>
+    <p class="text-muted text-sm mb-16">
+        Uploaded emails and attachments are parsed strictly as untrusted static data. Attachments are never executed, HTML previews are sanitized, and URLs are not visited automatically. Maximum upload size: 16 MB.
+    </p>
+
+    <form method="POST" enctype="multipart/form-data" data-loading="true">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="grid grid-2">
+            <div class="form-group">
+                <label for="title">Investigation Title (optional — defaults to Subject)</label>
+                <input type="text" id="title" name="title" placeholder="e.g. Suspected Microsoft OAuth Lure">
+            </div>
+            <div class="form-group">
+                <label for="assigned_to_id">Assign Analyst</label>
+                <select id="assigned_to_id" name="assigned_to_id">
+                    {% for a in analysts %}
+                        <option value="{{ a.id }}" {% if a.id == current_user.id %}selected{% endif %}>{{ a.username }} ({{ a.role }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label for="description">Initial Triage Notes (optional)</label>
+            <input type="text" id="description" name="description" placeholder="Reported by Finance user via phishing button">
+        </div>
+
+        <div class="form-group">
+            <label for="eml_file">Option A: Upload .eml / .txt File (Max 16 MB)</label>
+            <input type="file" id="eml_file" name="eml_file" accept=".eml,.txt,.msg">
+        </div>
+
+        <div class="form-group">
+            <label for="raw_email">Option B: Paste Raw RFC 5322 Email Source (Headers + Body)</label>
+            <textarea id="raw_email" name="raw_email" rows="12" class="mono" placeholder="From: Security Team &lt;alert@example.com&gt;&#10;To: analyst@corp.local&#10;Subject: Urgent Action Required&#10;..."></textarea>
+        </div>
+
+        <button type="submit" class="btn btn-primary">Ingest &amp; Run Full Forensic Analysis</button>
+    </form>
+</div>
+{% endblock %}

@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Attachment Analyzer — PHISHGUARD{% endblock %}
+{% block page_title %}Attachment Static Analyzer{% endblock %}
+
+{% block content %}
+<div class="card mb-16">
+    <div class="card-header"><h2 class="card-title">Non-Executing Static File &amp; YARA Inspection</h2></div>
+    <form method="POST" enctype="multipart/form-data" data-loading="true">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+            <label for="attachment_file">Upload Suspicious File (Max 16 MB — Never Executed)</label>
+            <input type="file" id="attachment_file" name="attachment_file" required>
+        </div>
+        <button type="submit" class="btn btn-primary">Run Static &amp; YARA Analysis</button>
+    </form>
+</div>
+
+{% if result %}
+<div class="card mb-16">
+    <div class="card-header">
+        <h2 class="card-title">Static Report: {{ result.filename }}</h2>
+        <span class="badge {% if result.is_suspicious %}badge-high{% else %}badge-low{% endif %}">
+            {% if result.is_suspicious %}Suspicious{% else %}No Static Flags{% endif %}
+        </span>
+    </div>
+    <p class="text-sm">
+        <strong>Size:</strong> {{ result.size_bytes }} bytes |
+        <strong>Signature:</strong> {{ result.detected_signature }} |
+        <strong>MIME:</strong> {{ result.detected_mime_type }} |
+        <strong>Ext Mismatch:</strong> {{ result.extension_mismatch }} |
+        <strong>Double Ext:</strong> {{ result.double_extension }}
+    </p>
+    <p class="mono text-sm">
+        SHA-256: {{ result.sha256 }}<br>
+        MD5: {{ result.md5 }}<br>
+        SHA-1: {{ result.sha1 }}
+    </p>
+    {% if result.yara_matches %}
+        <div class="alert alert-danger">YARA Matches: {% for y in result.yara_matches %}<span class="mono">{{ y.rule }}</span> {% endfor %}</div>
+    {% endif %}
+    {% if result.analysis_summary.reasons %}
+        <ul>{% for r in result.analysis_summary.reasons %}<li>{{ r }}</li>{% endfor %}</ul>
+    {% endif %}
+    {% if result.archive_contents %}
+        <h3 style="font-size:13px;">Archive Contents ({{ result.archive_contents|length }})</h3>
+        <ul>{% for m in result.archive_contents %}<li class="mono text-sm">{{ m.filename }} ({{ m.uncompressed_size }} B){% if m.is_suspicious %} [SUSPICIOUS]{% endif %}</li>{% endfor %}</ul>
+    {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Analyzed Attachments History</h2></div>
+    {% if history %}
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Filename</th><th>Signature</th><th>SHA-256</th><th>YARA</th><th>Status</th></tr></thead>
+            <tbody>
+            {% for a in history %}
+                <tr>
+                    <td class="mono">{{ a.filename }}</td>
+                    <td>{{ a.detected_signature }}</td>
+                    <td class="mono text-sm">{{ a.sha256[:20] }}...</td>
+                    <td>{{ a.yara_matches_json|length }} match(es)</td>
+                    <td><span class="badge {% if a.is_suspicious %}badge-high{% else %}badge-low{% endif %}">{{ 'Suspicious' if a.is_suspicious else 'Clean Static' }}</span></td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">No attachments analyzed yet.</div>
+    {% endif %}
+</div>
+{% endblock %}

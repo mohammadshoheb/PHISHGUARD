@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}URL Analyzer — PHISHGUARD{% endblock %}
+{% block page_title %}URL &amp; Domain Analyzer{% endblock %}
+
+{% block content %}
+<div class="card mb-16">
+    <div class="card-header"><h2 class="card-title">Inspect Suspicious URL (SSRF &amp; DNS-Rebinding Protected)</h2></div>
+    <form method="POST" data-loading="true">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+            <label for="url">Target URL (http:// or https://)</label>
+            <input type="url" id="url" name="url" required placeholder="https://login-example.tk/verify?redirect=...">
+        </div>
+        <div class="form-group flex-row">
+            <input type="checkbox" id="inspect_redirects" name="inspect_redirects" style="width:auto;">
+            <label for="inspect_redirects" style="margin:0;">Follow HTTP redirects safely in isolated backend (blocks private/loopback IPs)</label>
+        </div>
+        <button type="submit" class="btn btn-primary">Analyze URL</button>
+    </form>
+</div>
+
+{% if result %}
+<div class="card mb-16">
+    <div class="card-header">
+        <h2 class="card-title">Analysis Result — Risk Score: {{ result.risk_score }}/100</h2>
+    </div>
+    <p class="mono" style="word-break:break-all;"><strong>Normalized URL:</strong> {{ result.normalized_url }}</p>
+    <p class="text-sm">
+        <strong>Domain:</strong> <span class="mono">{{ result.domain }}</span> |
+        <strong>IP URL:</strong> {{ result.is_ip_url }} |
+        <strong>Shortener:</strong> {{ result.is_shortener }} |
+        <strong>Punycode:</strong> {{ result.is_punycode }} {% if result.punycode_decoded %}({{ result.punycode_decoded }}){% endif %} |
+        <strong>Credential Pattern:</strong> {{ result.has_credential_pattern }}
+    </p>
+    {% if result.lookalike_target %}
+        <div class="alert alert-warning">Lookalike Domain Match: Resembles <strong>{{ result.lookalike_target }}</strong> (similarity {{ result.lookalike_similarity }})</div>
+    {% endif %}
+    {% if result.risk_flags %}
+        <ul>{% for f in result.risk_flags %}<li>{{ f }}</li>{% endfor %}</ul>
+    {% else %}
+        <p class="text-muted">No static URL risk flags triggered.</p>
+    {% endif %}
+    {% if result.redirect_chain %}
+        <h3 style="font-size:13px;">Redirect Chain</h3>
+        {% for hop in result.redirect_chain %}
+            <div class="mono text-sm">Hop {{ hop.hop }}: {{ hop.url }} → {{ hop.status_code or hop.reason or hop.error }}</div>
+        {% endfor %}
+    {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Recent URL Analysis History</h2></div>
+    {% if history %}
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>URL</th><th>Domain</th><th>Risk Score</th><th>Flags</th><th>Analyzed</th></tr></thead>
+            <tbody>
+            {% for h in history %}
+                <tr>
+                    <td class="mono" style="max-width:300px;word-break:break-all;">{{ h.normalized_url }}</td>
+                    <td class="mono">{{ h.domain }}</td>
+                    <td><strong>{{ h.risk_score }}</strong>/100</td>
+                    <td class="text-sm">{{ h.risk_flags_json|join('; ') if h.risk_flags_json else 'None' }}</td>
+                    <td class="mono text-sm">{{ h.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">No URLs analyzed yet.</div>
+    {% endif %}
+</div>
+{% endblock %}

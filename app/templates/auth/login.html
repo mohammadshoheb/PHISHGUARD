@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign In — PHISHGUARD</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/soc.css') }}">
+</head>
+<body class="auth-page">
+<div class="auth-card">
+    <div class="flex-row mb-16">
+        <div class="brand-shield">PG</div>
+        <div>
+            <div class="brand-title">PHISHGUARD</div>
+            <span class="brand-sub">SOC Phishing Investigation Platform</span>
+        </div>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, msg in messages %}
+                <div class="alert alert-{{ category }}">{{ msg }}</div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+    <form method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+            <label for="username">Username</label>
+            <input type="text" id="username" name="username" required autofocus autocomplete="username">
+        </div>
+        <div class="form-group">
+            <label for="password">Password</label>
+            <input type="password" id="password" name="password" required autocomplete="current-password">
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Sign In to SOC Console</button>
+    </form>
+</div>
+</body>
+</html>

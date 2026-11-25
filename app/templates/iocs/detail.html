@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}IOC Detail — PHISHGUARD{% endblock %}
+{% block page_title %}IOC Detail: {{ ioc.ioc_type|upper }}{% endblock %}
+
+{% block content %}
+<div class="card mb-16">
+    <div class="flex-row" style="justify-content:space-between;">
+        <div>
+            <span class="badge badge-accent">{{ ioc.ioc_type }}</span>
+            <span class="badge badge-{{ ioc.reputation }}">{{ ioc.reputation }}</span>
+            <h2 class="mono" style="margin:8px 0 4px;word-break:break-all;">{{ ioc.normalized_value }}</h2>
+            <div class="text-sm text-muted">First seen: {{ ioc.first_seen_at.strftime('%Y-%m-%d %H:%M') }} | Last seen: {{ ioc.last_seen_at.strftime('%Y-%m-%d %H:%M') }}</div>
+        </div>
+        <a href="{{ url_for('iocs.explorer') }}" class="btn btn-secondary btn-sm">Back to IOC Explorer</a>
+    </div>
+</div>
+
+<div class="grid grid-2">
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">Associated Investigations ({{ links|length }})</h2></div>
+        {% if links %}
+        <table>
+            <thead><tr><th>Case ID</th><th>Title</th><th>Source</th><th>Severity</th></tr></thead>
+            <tbody>
+            {% for l in links %}
+                <tr>
+                    <td><a href="{{ url_for('investigations.detail', case_id=l.investigation.case_id) }}" class="mono">{{ l.investigation.case_id }}</a></td>
+                    <td>{{ l.investigation.title }}</td>
+                    <td class="text-sm">{{ l.source }} ({{ l.context }})</td>
+                    <td><span class="badge badge-{{ l.investigation.severity|lower }}">{{ l.investigation.severity }}</span></td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div class="empty-state">No linked investigations.</div>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">Threat Intelligence History ({{ ti_results|length }})</h2></div>
+        {% if ti_results %}
+        <table>
+            <thead><tr><th>Provider</th><th>Verdict</th><th>Detections</th><th>Status</th></tr></thead>
+            <tbody>
+            {% for t in ti_results %}
+                <tr>
+                    <td>{{ t.provider }}</td>
+                    <td><span class="badge badge-{{ t.verdict }}">{{ t.verdict }}</span></td>
+                    <td>{{ t.malicious_count }} / {{ t.total_engines }}</td>
+                    <td>{{ t.status }}{% if t.error_message %} ({{ t.error_message }}){% endif %}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div class="empty-state">No threat intelligence lookups recorded for this IOC.</div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

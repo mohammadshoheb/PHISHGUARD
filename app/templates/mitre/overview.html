@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}MITRE ATT&CK — PHISHGUARD{% endblock %}
+{% block page_title %}MITRE ATT&amp;CK Phishing Techniques{% endblock %}
+
+{% block content %}
+<div class="card mb-16">
+    <div class="card-header"><h2 class="card-title">Reference ATT&amp;CK Techniques &amp; Observed Investigation Counts</h2></div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>ID</th><th>Technique Name</th><th>Tactic</th><th>Description</th><th>Observed Cases</th></tr></thead>
+            <tbody>
+            {% for t in techniques %}
+                <tr>
+                    <td class="mono"><strong>{{ t.technique_id }}</strong></td>
+                    <td>{{ t.name }}</td>
+                    <td><span class="badge badge-accent">{{ t.tactic }}</span></td>
+                    <td class="text-sm text-muted">{{ t.description }}</td>
+                    <td><strong>{{ counts.get(t.id, 0) }}</strong></td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Recent Evidence-Based Technique Mappings</h2></div>
+    {% if recent_mappings %}
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Case ID</th><th>Technique</th><th>Confidence</th><th>Evidence Summary</th></tr></thead>
+            <tbody>
+            {% for m in recent_mappings %}
+                <tr>
+                    <td><a href="{{ url_for('investigations.detail', case_id=m.investigation.case_id) }}" class="mono">{{ m.investigation.case_id }}</a></td>
+                    <td><strong>{{ m.technique.technique_id }}</strong> — {{ m.technique.name }}</td>
+                    <td><span class="badge badge-accent">{{ m.confidence }}</span></td>
+                    <td class="text-sm">{{ m.evidence_summary }}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">No MITRE ATT&amp;CK mappings observed yet.</div>
+    {% endif %}
+</div>
+{% endblock %}

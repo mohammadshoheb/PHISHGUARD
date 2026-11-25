@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}PHISHGUARD SOC{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/soc.css') }}">
+    <script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+</head>
+<body>
+<div class="app-shell">
+    <aside class="sidebar">
+        <div class="sidebar-brand">
+            <div class="brand-shield">PG</div>
+            <div>
+                <div class="brand-title">PHISHGUARD</div>
+                <span class="brand-sub">SOC Threat Analysis</span>
+            </div>
+        </div>
+        <nav class="sidebar-nav">
+            <div class="nav-section-label">SOC Operations</div>
+            <a class="nav-link {% if request.endpoint == 'dashboard.index' %}active{% endif %}" href="{{ url_for('dashboard.index') }}">Dashboard</a>
+            <a class="nav-link {% if request.endpoint == 'investigations.new_investigation' %}active{% endif %}" href="{{ url_for('investigations.new_investigation') }}">New Investigation</a>
+            <a class="nav-link {% if request.endpoint in ('investigations.list_investigations', 'investigations.detail') %}active{% endif %}" href="{{ url_for('investigations.list_investigations') }}">Investigations</a>
+            <a class="nav-link {% if request.endpoint in ('iocs.explorer', 'iocs.detail') %}active{% endif %}" href="{{ url_for('iocs.explorer') }}">IOC Explorer</a>
+
+            <div class="nav-section-label">Forensic Tools</div>
+            <a class="nav-link {% if request.endpoint == 'analyzers.url_analyzer' %}active{% endif %}" href="{{ url_for('analyzers.url_analyzer') }}">URL Analyzer</a>
+            <a class="nav-link {% if request.endpoint == 'analyzers.attachment_analyzer' %}active{% endif %}" href="{{ url_for('analyzers.attachment_analyzer') }}">Attachment Analyzer</a>
+
+            <div class="nav-section-label">Intelligence &amp; Reporting</div>
+            <a class="nav-link {% if request.endpoint == 'threat_intel.hub' %}active{% endif %}" href="{{ url_for('threat_intel.hub') }}">Threat Intelligence</a>
+            <a class="nav-link {% if request.endpoint == 'mitre.overview' %}active{% endif %}" href="{{ url_for('mitre.overview') }}">MITRE ATT&amp;CK</a>
+            <a class="nav-link {% if request.endpoint == 'reports.index' %}active{% endif %}" href="{{ url_for('reports.index') }}">Reports</a>
+
+            <div class="nav-section-label">Governance</div>
+            <a class="nav-link {% if request.endpoint == 'admin.audit_logs' %}active{% endif %}" href="{{ url_for('admin.audit_logs') }}">Audit Logs</a>
+            <a class="nav-link {% if request.endpoint == 'threat_intel.api_config' %}active{% endif %}" href="{{ url_for('threat_intel.api_config') }}">API Configuration</a>
+            <a class="nav-link {% if request.endpoint == 'admin.settings' %}active{% endif %}" href="{{ url_for('admin.settings') }}">Settings</a>
+        </nav>
+
+        {% if current_user.is_authenticated %}
+        <div class="sidebar-footer">
+            <div class="user-pill">
+                <div class="user-meta">
+                    <strong>{{ current_user.username }}</strong>
+                    <span>{{ current_user.role }}</span>
+                </div>
+                <form method="POST" action="{{ url_for('auth.logout') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-secondary btn-sm">Logout</button>
+                </form>
+            </div>
+        </div>
+        {% endif %}
+    </aside>
+
+    <main class="main-area">
+        <header class="topbar">
+            <h1 class="topbar-title">{% block page_title %}SOC Operations Center{% endblock %}</h1>
+            <div class="flex-row">
+                {% block topbar_actions %}{% endblock %}
+                {% if current_user.is_authenticated and current_user.can_write %}
+                <a href="{{ url_for('investigations.new_investigation') }}" class="btn btn-primary btn-sm">+ Analyze Email</a>
+                {% endif %}
+            </div>
+        </header>
+
+        <div class="content-wrap">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, msg in messages %}
+                        <div class="alert alert-{{ category }}">{{ msg }}</div>
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+
+            {% block content %}{% endblock %}
+        </div>
+    </main>
+</div>
+
+<script src="{{ url_for('static', filename='js/soc.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

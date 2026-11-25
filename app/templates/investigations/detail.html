@@ -1,0 +1,450 @@
+{% extends "base.html" %}
+{% block title %}{{ inv.case_id }} — Investigation | PHISHGUARD{% endblock %}
+{% block page_title %}Investigation {{ inv.case_id }}: {{ inv.title }}{% endblock %}
+
+{% block topbar_actions %}
+{% if current_user.can_write %}
+<form method="POST" action="{{ url_for('reports.generate', case_id=inv.case_id) }}" class="flex-row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <select name="format" style="width:auto;">
+        <option value="pdf">PDF Report</option>
+        <option value="json">JSON Evidence</option>
+        <option value="csv">CSV IOCs</option>
+    </select>
+    <button type="submit" class="btn btn-secondary btn-sm">Generate Report</button>
+</form>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+{% set scoring = analyses.get('threat_scoring').details_json if analyses.get('threat_scoring') else {} %}
+{% set sender = analyses.get('sender_analysis').details_json if analyses.get('sender_analysis') else {} %}
+{% set auth = analyses.get('authentication_analysis').details_json if analyses.get('authentication_analysis') else {} %}
+{% set routing = analyses.get('routing_analysis').details_json if analyses.get('routing_analysis') else {} %}
+
+<!-- Top Case Summary Strip -->
+<div class="grid grid-kpi mb-16">
+    <div class="kpi-card">
+        <div class="kpi-label">Technical Threat Score</div>
+        <div class="kpi-value">{{ inv.threat_score }}<span class="text-muted text-sm">/100</span></div>
+        <span class="badge badge-{{ inv.severity|lower }}">{{ inv.severity }}</span>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label">Analysis Confidence</div>
+        <div class="kpi-value">{{ (inv.confidence * 100)|int }}%</div>
+        <span class="text-muted text-sm">Telemetry-based</span>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label">Case Status</div>
+        <div class="kpi-value" style="font-size:20px;">{{ inv.status }}</div>
+        <span class="text-muted text-sm">Assignee: {{ inv.assigned_to.username if inv.assigned_to else "Unassigned" }}</span>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label">Analyst Verdict</div>
+        <div class="kpi-value" style="font-size:20px;">{{ inv.verdict or "Not Set" }}</div>
+        <span class="text-muted text-sm">Independent of tech score</span>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label">Authentication (SPF / DKIM / DMARC)</div>
+        <div class="flex-row mt-16" style="margin-top:6px;">
+            <span class="badge badge-{{ (auth.get('spf','MISSING'))|lower }}">SPF: {{ auth.get('spf','MISSING') }}</span>
+            <span class="badge badge-{{ (auth.get('dkim','MISSING'))|lower }}">DKIM: {{ auth.get('dkim','MISSING') }}</span>
+            <span class="badge badge-{{ (auth.get('dmarc','MISSING'))|lower }}">DMARC: {{ auth.get('dmarc','MISSING') }}</span>
+        </div>
+    </div>
+</div>
+
+{% if artifact and artifact.is_duplicate_of_id %}
+<div class="alert alert-warning">Duplicate Email Artifact: SHA-256 matches an earlier ingested email artifact (#{{ artifact.is_duplicate_of_id }}).</div>
+{% endif %}
+{% if artifact and artifact.is_malformed %}
+<div class="alert alert-warning">Malformed Email Indicators: {{ artifact.malformed_reasons_json|join('; ') }}</div>
+{% endif %}
+
+<!-- Forensic Tabs -->
+<div class="tabs" data-tab-group="case">
+    <button class="tab-btn active" data-tab-target="tab-overview">Overview &amp; Threat Score</button>
+    <button class="tab-btn" data-tab-target="tab-headers">Headers, Auth &amp; Routing</button>
+    <button class="tab-btn" data-tab-target="tab-body">Email Body</button>
+    <button class="tab-btn" data-tab-target="tab-urls">URLs ({{ urls|length }})</button>
+    <button class="tab-btn" data-tab-target="tab-attachments">Attachments ({{ attachments|length }})</button>
+    <button class="tab-btn" data-tab-target="tab-iocs">IOCs &amp; Threat Intel ({{ ioc_links|length }})</button>
+    <button class="tab-btn" data-tab-target="tab-mitre">MITRE ATT&amp;CK ({{ mitre_mappings|length }})</button>
+    <button class="tab-btn" data-tab-target="tab-case">Case Management &amp; Reports</button>
+</div>
+
+<!-- Tab 1: Overview & Explainable Threat Scoring -->
+<div id="tab-overview" class="tab-panel active" data-tab-panel-group="case">
+    <div class="grid grid-2">
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">Explainable Threat Scoring Breakdown</h2></div>
+            {% if scoring.get('indicators') %}
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Indicator</th><th>Weight</th><th>Evidence &amp; Reasoning</th></tr></thead>
+                    <tbody>
+                    {% for ind in scoring.get('indicators', []) %}
+                        <tr>
+                            <td><strong>{{ ind.name }}</strong><br><span class="text-muted text-sm">{{ ind.category }}</span></td>
+                            <td><span class="badge badge-high">+{{ ind.weight }}</span></td>
+                            <td>
+                                <div class="mono text-sm">{{ ind.evidence }}</div>
+                                <div class="text-muted text-sm">{{ ind.reasoning }}</div>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="empty-state">No risk indicators triggered. Technical threat score is 0/100.</div>
+            {% endif %}
+            {% if scoring.get('missing_auth_note') %}
+            <p class="text-muted text-sm mt-16">{{ scoring.get('missing_auth_note') }}</p>
+            {% endif %}
+        </div>
+
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">Email Metadata &amp; Sender Findings</h2></div>
+            {% if artifact %}
+            <table>
+                <tr><th>Subject</th><td>{{ artifact.subject or 'N/A' }}</td></tr>
+                <tr><th>From</th><td class="mono">{{ artifact.sender_raw or 'N/A' }}</td></tr>
+                <tr><th>Reply-To</th><td class="mono">{{ artifact.reply_to or 'N/A' }}</td></tr>
+                <tr><th>Return-Path</th><td class="mono">{{ artifact.return_path or 'N/A' }}</td></tr>
+                <tr><th>Message-ID</th><td class="mono">{{ artifact.message_id or 'N/A' }}</td></tr>
+                <tr><th>Date</th><td class="mono">{{ artifact.email_date or 'N/A' }}</td></tr>
+                <tr><th>Artifact SHA-256</th><td class="mono" style="word-break:break-all;">{{ artifact.sha256 }}</td></tr>
+                <tr><th>Size / Charset</th><td>{{ artifact.size_bytes }} bytes / {{ artifact.charset }}</td></tr>
+            </table>
+            {% endif %}
+
+            {% if sender.get('findings') %}
+            <h3 style="font-size:13px;margin:14px 0 8px;">Sender Spoofing &amp; Domain Analysis</h3>
+            {% for f in sender.get('findings', []) %}
+                <div class="alert alert-warning" style="margin-bottom:8px;">
+                    <strong>[{{ f.severity }}]</strong> {{ f.detail }}
+                </div>
+            {% endfor %}
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Tab 2: Headers, Auth & Routing -->
+<div id="tab-headers" class="tab-panel" data-tab-panel-group="case">
+    <div class="grid grid-2 mb-16">
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">Authentication Evaluation</h2></div>
+            <p class="text-sm">
+                <strong>SPF:</strong> <span class="badge badge-{{ (auth.get('spf','MISSING'))|lower }}">{{ auth.get('spf','MISSING') }}</span>
+                (Aligned: {{ auth.get('spf_aligned') if auth.get('spf_aligned') is not none else 'Unknown' }})<br>
+                <strong>DKIM:</strong> <span class="badge badge-{{ (auth.get('dkim','MISSING'))|lower }}">{{ auth.get('dkim','MISSING') }}</span>
+                (Aligned: {{ auth.get('dkim_aligned') if auth.get('dkim_aligned') is not none else 'Unknown' }})<br>
+                <strong>DMARC:</strong> <span class="badge badge-{{ (auth.get('dmarc','MISSING'))|lower }}">{{ auth.get('dmarc','MISSING') }}</span>
+            </p>
+            {% for note in auth.get('notes', []) %}
+                <div class="text-muted text-sm">• {{ note }}</div>
+            {% endfor %}
+        </div>
+
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">Chronological Routing Path (Origin → Destination)</h2></div>
+            <p class="text-sm"><strong>Total Hops:</strong> {{ routing.get('hop_count', 0) }} | <strong>Origin Public IP:</strong> <span class="mono">{{ routing.get('origin_ip') or 'N/A' }}</span></p>
+            {% for anom in routing.get('anomalies', []) %}
+                <div class="alert alert-warning" style="padding:7px 10px;margin-bottom:6px;">{{ anom }}</div>
+            {% endfor %}
+            {% for hop in routing.get('hops', []) %}
+                <div style="border-left:2px solid var(--accent);padding-left:10px;margin-bottom:10px;">
+                    <strong>Hop {{ hop.hop_number }}</strong>: <span class="mono">{{ hop.from_host or '?' }}</span> → <span class="mono">{{ hop.by_host or '?' }}</span>
+                    <div class="text-muted text-sm">IPs: {{ hop.ips|join(', ') if hop.ips else 'None' }} | {{ hop.timestamp_raw or 'No timestamp' }}</div>
+                </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">Extracted RFC 5322 Headers</h2></div>
+        {% if artifact and artifact.headers %}
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th style="width:220px;">Header</th><th>Value</th></tr></thead>
+                <tbody>
+                {% for h in artifact.headers %}
+                    <tr><td class="mono"><strong>{{ h.header_name }}</strong></td><td class="mono" style="word-break:break-word;">{{ h.header_value }}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state">No headers recorded.</div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Tab 3: Email Body -->
+<div id="tab-body" class="tab-panel" data-tab-panel-group="case">
+    <div class="grid grid-2">
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">Plain-Text Body</h2></div>
+            <div class="email-preview-box mono">{{ artifact.body_text if artifact and artifact.body_text else 'No plain-text body part present.' }}</div>
+        </div>
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">Sanitized HTML Body (XSS-Stripped Preview)</h2></div>
+            {% if artifact and artifact.body_html_sanitized %}
+            <div class="email-preview-box">{{ artifact.body_html_sanitized|safe }}</div>
+            {% else %}
+            <div class="empty-state">No HTML body part present.</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Tab 4: URLs -->
+<div id="tab-urls" class="tab-panel" data-tab-panel-group="case">
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">Extracted URLs &amp; Domain Intelligence</h2></div>
+        {% if urls %}
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>URL</th><th>Domain</th><th>Risk Score</th><th>Flags</th><th>Redirects</th><th>Action</th></tr></thead>
+                <tbody>
+                {% for u in urls %}
+                    <tr>
+                        <td class="mono" style="max-width:280px;word-break:break-all;">{{ u.normalized_url }}</td>
+                        <td class="mono">{{ u.domain }}{% if u.lookalike_target %}<br><span class="badge badge-high">Lookalike: {{ u.lookalike_target }}</span>{% endif %}</td>
+                        <td><strong>{{ u.risk_score }}</strong>/100</td>
+                        <td class="text-sm">{{ u.risk_flags_json|join('; ') if u.risk_flags_json else 'None' }}</td>
+                        <td class="text-sm mono">
+                            {% if u.final_url %}Final: {{ u.final_url }}{% elif u.redirect_error %}{{ u.redirect_error }}{% else %}Not inspected{% endif %}
+                        </td>
+                        <td>
+                            {% if current_user.can_write %}
+                            <form method="POST" action="{{ url_for('investigations.inspect_case_url', case_id=inv.case_id, url_id=u.id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-secondary btn-sm">Inspect Safely</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state">No URLs extracted from this email.</div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Tab 5: Attachments -->
+<div id="tab-attachments" class="tab-panel" data-tab-panel-group="case">
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">Attachment Static Analysis (Non-Executing)</h2></div>
+        {% if attachments %}
+        {% for a in attachments %}
+            <div class="card mb-16" style="background:var(--bg-base);">
+                <div class="flex-row" style="justify-content:space-between;">
+                    <strong>{{ a.filename }}</strong>
+                    <div>
+                        <span class="badge {% if a.is_suspicious %}badge-high{% else %}badge-low{% endif %}">
+                            {% if a.is_suspicious %}Suspicious{% else %}No Static Flags{% endif %}
+                        </span>
+                    </div>
+                </div>
+                <p class="text-sm text-muted">
+                    Size: {{ a.size_bytes }} bytes | Signature: {{ a.detected_signature }} | MIME: {{ a.detected_mime_type }}<br>
+                    SHA-256: <span class="mono">{{ a.sha256 }}</span>
+                </p>
+                {% if a.yara_matches_json %}
+                <div class="alert alert-danger">YARA Matches: {% for m in a.yara_matches_json %}<span class="mono">{{ m.rule }}</span> {% endfor %}</div>
+                {% endif %}
+                {% if a.analysis_summary_json.get('reasons') %}
+                <div class="text-sm">Flags: {{ a.analysis_summary_json.get('reasons')|join('; ') }}</div>
+                {% endif %}
+            </div>
+        {% endfor %}
+        {% else %}
+        <div class="empty-state">No attachments found in this email.</div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Tab 6: IOCs & Threat Intelligence -->
+<div id="tab-iocs" class="tab-panel" data-tab-panel-group="case">
+    <div class="card mb-16">
+        <div class="card-header"><h2 class="card-title">Extracted IOCs &amp; On-Demand Threat Intelligence Enrichment</h2></div>
+        {% if ioc_links %}
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Type</th><th>Value</th><th>Reputation</th><th>Source</th><th>Enrich via TI</th></tr></thead>
+                <tbody>
+                {% for link in ioc_links %}
+                    <tr>
+                        <td><span class="badge badge-accent">{{ link.ioc.ioc_type }}</span></td>
+                        <td><a href="{{ url_for('iocs.detail', ioc_id=link.ioc.id) }}" class="mono">{{ link.ioc.normalized_value }}</a></td>
+                        <td><span class="badge badge-{{ link.ioc.reputation }}">{{ link.ioc.reputation }}</span></td>
+                        <td class="text-sm">{{ link.source }} ({{ link.context }})</td>
+                        <td>
+                            {% if current_user.can_write %}
+                            <form method="POST" action="{{ url_for('investigations.enrich_ti', case_id=inv.case_id) }}" class="flex-row">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="ioc_id" value="{{ link.ioc.id }}">
+                                <select name="provider" style="width:auto;">
+                                    <option value="virustotal">VirusTotal</option>
+                                    <option value="urlhaus">URLhaus</option>
+                                    <option value="abuseipdb">AbuseIPDB</option>
+                                    <option value="google_safe_browsing">Google Safe Browsing</option>
+                                </select>
+                                <button type="submit" class="btn btn-secondary btn-sm">Query</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state">No IOCs extracted.</div>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">External Threat Intelligence Results</h2></div>
+        {% if ti_results %}
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Provider</th><th>Indicator</th><th>Verdict</th><th>Detections</th><th>Status</th><th>Cached</th></tr></thead>
+                <tbody>
+                {% for t in ti_results %}
+                    <tr>
+                        <td>{{ t.provider }}</td>
+                        <td class="mono">{{ t.indicator_value }}</td>
+                        <td><span class="badge badge-{{ t.verdict }}">{{ t.verdict }}</span></td>
+                        <td>{{ t.malicious_count }} / {{ t.total_engines }}</td>
+                        <td>{{ t.status }}{% if t.error_message %} ({{ t.error_message }}){% endif %}</td>
+                        <td>{{ 'Yes' if t.is_cached else 'Live' }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state">No external threat intelligence queries executed yet.</div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Tab 7: MITRE ATT&CK -->
+<div id="tab-mitre" class="tab-panel" data-tab-panel-group="case">
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">Evidence-Based MITRE ATT&amp;CK Mapping</h2></div>
+        {% if mitre_mappings %}
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Technique</th><th>Tactic</th><th>Confidence</th><th>Supporting Evidence</th></tr></thead>
+                <tbody>
+                {% for m in mitre_mappings %}
+                    <tr>
+                        <td><strong>{{ m.technique.technique_id }}</strong> — {{ m.technique.name }}</td>
+                        <td>{{ m.technique.tactic }}</td>
+                        <td><span class="badge badge-accent">{{ m.confidence }}</span></td>
+                        <td>{{ m.evidence_summary }}<br><span class="mono text-sm text-muted">{{ m.evidence_json|join(', ') }}</span></td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state">No MITRE ATT&amp;CK techniques mapped because supporting evidence thresholds were not met.</div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Tab 8: Case Management, Notes, Reports & Timeline -->
+<div id="tab-case" class="tab-panel" data-tab-panel-group="case">
+    <div class="grid grid-2 mb-16">
+        {% if current_user.can_write %}
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">Case Workflow &amp; Analyst Verdict</h2></div>
+            <form method="POST" action="{{ url_for('investigations.update_case', case_id=inv.case_id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="form-group">
+                    <label>Investigation Status</label>
+                    <select name="status">
+                        {% for s in valid_statuses %}
+                            <option value="{{ s }}" {% if inv.status == s %}selected{% endif %}>{{ s }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Analyst Verdict (Separate from Technical Score)</label>
+                    <select name="verdict">
+                        <option value="">Not Set</option>
+                        {% for v in valid_verdicts %}
+                            <option value="{{ v }}" {% if inv.verdict == v %}selected{% endif %}>{{ v }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Assigned Analyst</label>
+                    <select name="assigned_to_id">
+                        {% for a in analysts %}
+                            <option value="{{ a.id }}" {% if inv.assigned_to_id == a.id %}selected{% endif %}>{{ a.username }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-primary">Update Case</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">Add Investigation Note</h2></div>
+            <form method="POST" action="{{ url_for('investigations.add_note', case_id=inv.case_id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="form-group">
+                    <label>Analyst Observations / Containment Actions</label>
+                    <textarea name="content" rows="5" required placeholder="Document evidence, triage findings, or containment actions..."></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary">Save Note</button>
+            </form>
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="grid grid-2">
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">Case Notes &amp; History</h2></div>
+            {% for n in inv.case_notes %}
+                <div style="border-bottom:1px solid var(--border);padding:8px 0;">
+                    <div class="text-sm"><strong>{{ n.author.username if n.author else 'system' }}</strong> <span class="badge badge-informational">{{ n.note_type }}</span> <span class="text-muted">{{ n.created_at.strftime('%Y-%m-%d %H:%M') }}</span></div>
+                    <div>{{ n.content }}</div>
+                </div>
+            {% else %}
+                <div class="empty-state">No case notes yet.</div>
+            {% endfor %}
+        </div>
+
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">Generated Reports ({{ inv.reports|length }})</h2></div>
+            {% if inv.reports %}
+            <table>
+                <thead><tr><th>Format</th><th>Filename</th><th>Action</th></tr></thead>
+                <tbody>
+                {% for r in inv.reports %}
+                    <tr>
+                        <td><span class="badge badge-accent">{{ r.report_format|upper }}</span></td>
+                        <td class="mono text-sm">{{ r.filename }}</td>
+                        <td><a href="{{ url_for('reports.download', report_id=r.id) }}" class="btn btn-secondary btn-sm">Download</a></td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div class="empty-state">No reports generated for this investigation yet.</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}
